@@ -50,6 +50,8 @@ All improvements are statistically significant (p ≤ 0.002, Wilcoxon signed-ran
 │   ├── crpc_evaluation_queries.json     # 501 CrPC queries
 │   ├── cpc_evaluation_queries.json      # 501 CPC queries
 │   └── legalbench_rag/                  # LBR corpus (download separately)
+├── tests/
+│   └── test_pdf_parser.py                 # Text coverage and structure tests
 ├── run_experiments.py              # Main experiment runner (CrPC/CPC/GDPR)
 ├── run_legalbench_rag.py          # LegalBench-RAG evaluation
 ├── run_nitibench_ccl.py           # NitiBench-CCL evaluation
@@ -231,6 +233,19 @@ results/
 - **Sparse**: BM25 via bm25s v0.2.0
 - **Fusion**: Reciprocal Rank Fusion (k=60)
 - **Vector DB**: FAISS IndexFlatIP (L2-normalized)
+
+### Section Keys
+- Sections and articles: the number (`41A`, `6`)
+- CPC Orders and Rules: `O8R1` (Order VIII, rule 1)
+- GDPR recitals: `R47`
+- Schedules and appendices: `SCH1`, `APPA`
+- A repeated key gets a suffix: `O11R1#2` (Order XI for commercial courts)
+
+### Tests
+```bash
+pip install pytest
+python -m pytest tests
+```
 
 ### Cross-Reference Patterns
 - Indian codes: `Section \d+`, `Order [IVX]+`, `Rule \d+`

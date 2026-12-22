@@ -3,11 +3,8 @@ StrucChunk: Structure-Aware Chunking for Legal Documents
 =========================================================
 
 CHANGES FROM v1:
-  [BUG FIX]   Cross-reference regex patterns had overlapping coverage.
-              Pattern 2 ("Under Section X") is fully subsumed by Pattern 1
-              ("Section X"). The `seen` set prevents duplicates in output, but
-              the extra pattern wasted compute. Patterns are now ordered from
-              most-specific to most-general, and deduplication is enforced.
+  [BUG FIX]   Cross-references come from the parser (Section.cross_references).
+              The chunker does not match section numbers again.
 
   [NEW]       char_offset tracking. Each chunk now carries:
                 "char_start": int  — offset of the section start in full_text
@@ -26,11 +23,6 @@ CHANGES FROM v1:
               method reports the distribution of breadcrumb-to-content token
               ratios, enabling the paper to state what fraction of the token
               budget is used for structural context vs legal content.
-
-  [ENHANCED]  Better GDPR/Order-Rule pattern deduplication: the patterns for
-              CPC "Order X" and "Rule X" are checked only when the document
-              has Orders (detected from the chapter map), avoiding false matches
-              on "Order" as a legal verb in CrPC.
 """
 
 import re
@@ -73,19 +65,6 @@ class StrucChunker:
       + sentence-boundary splitting (replacing character splitting)
       + breadcrumb_stats() diagnostic
     """
-
-    # [ENHANCED] Patterns ordered most-specific → most-general.
-    # The `seen` set in _extract_cross_references() deduplicates, but ordering
-    # ensures the most descriptive match is recorded first.
-    CROSS_REF_PATTERNS = [
-        re.compile(r'[Ss]ubject\s+to\s+(?:the\s+provisions\s+of\s+)?[Ss]ection\s+(\d+[A-Z]?)', re.IGNORECASE),
-        re.compile(r'[Nn]otwithstanding\s+(?:anything\s+)?(?:contained\s+)?in\s+[Ss]ection\s+(\d+[A-Z]?)', re.IGNORECASE),
-        re.compile(r'[Uu]nder\s+[Ss]ection\s+(\d+[A-Z]?)', re.IGNORECASE),
-        re.compile(r'[Rr]eferred\s+to\s+in\s+[Ss]ection\s+(\d+[A-Z]?)', re.IGNORECASE),
-        re.compile(r'[Ss]ection\s+(\d+[A-Z]?)', re.IGNORECASE),    # Most general last
-        re.compile(r'[Oo]rder\s+([IVX]+)', re.IGNORECASE),
-        re.compile(r'[Rr]ule\s+(\d+)', re.IGNORECASE),
-    ]
 
     def __init__(
         self,
@@ -171,26 +150,30 @@ class StrucChunker:
         if section.parent:
             chapter_title = document.chapters.get(section.parent, "")
             if chapter_title:
-                parts.append(f"Chapter {section.parent}: {chapter_title[:50]}")
+                # Orders and Parts have their own label. Chapters are a plain numeral.
+                label = (
+                    section.parent if section.parent.startswith(("Order ", "Part "))
+                    else f"Chapter {section.parent}"
+                )
+                parts.append(f"{label}: {chapter_title[:50]}")
         parts.append(f"Section {section.number}")
         return " > ".join(parts)
 
     def _resolve_cross_references(self, section, document) -> List[Dict]:
+        """
+        Use the references that the parser resolved. A number alone is not
+        sufficient here: "rule 5" in Order VIII is O8R5, not section 5.
+        """
         refs = []
-        seen = set()
-        for pattern in self.CROSS_REF_PATTERNS:
-            for ref_id in pattern.findall(section.content):
-                if ref_id in seen or ref_id == section.number:
-                    continue
-                seen.add(ref_id)
-                ref_section = document.sections.get(ref_id)
-                if ref_section:
-                    summary = (
-                        f"{ref_section.title}: "
-                        f"{ref_section.content[:self.cross_ref_summary_length]}..."
-                    )
-                    refs.append({"section": ref_id, "summary": summary})
-        return refs[:self.max_cross_refs]
+        for ref_id in section.cross_references[:self.max_cross_refs]:
+            ref_section = document.sections.get(ref_id)
+            if ref_section:
+                summary = (
+                    f"{ref_section.title}: "
+                    f"{ref_section.content[:self.cross_ref_summary_length]}..."
+                )
+                refs.append({"section": ref_id, "summary": summary})
+        return refs
 
     # ── [ENHANCED] Sentence-boundary splitting ────────────────────────────────
     def _split_section_by_sentences(
